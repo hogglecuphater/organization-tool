@@ -1,10 +1,13 @@
 use std::{fs, sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard}};
 
 use axum::{
-    Router, extract::State, http::{StatusCode, header}, response::IntoResponse, routing::get,
+    Json, Router, extract::State, http::{HeaderValue, StatusCode, header}, response::IntoResponse, routing::get,
 };
 use serde::{Deserialize};
-use tower_http::services::ServeDir;
+use serde_json::json;
+use tower_http::{services::{ServeDir, ServeFile}, set_header::SetResponseHeaderLayer};
+
+pub mod database;
 
 #[derive(Deserialize, Clone, Debug)]
 struct Config {
@@ -28,7 +31,6 @@ impl AppState {
         self.mutable_state.read().ok()
     }
 
-    // For mutating data (exclusive access while the guard is in scope)
     pub fn get_mut_state(&self) -> Option<RwLockWriteGuard<'_, MutableState>> {
         self.mutable_state.write().ok()
     }
@@ -48,7 +50,7 @@ async fn main() {
     };
 
     let api_routes = Router::new()
-        .route("test", get(api_test_handler))
+        .route("/test", get(api_test_handler))
         .fallback(|| async { (StatusCode::NOT_FOUND, "API route not found") });
 
     // build the router and attach route handlers
@@ -56,7 +58,13 @@ async fn main() {
         .nest("/api", api_routes)
         .route("/config.js", get(config_path_handler))
         .with_state(state)
-        .fallback_service(ServeDir::new("website"));
+        .fallback_service(
+            ServeDir::new("website").not_found_service(ServeFile::new("website/error/index.html"))
+        )
+        .layer(SetResponseHeaderLayer::overriding(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("no-store, no-cache, must-revalidate, max-age=0"),
+        ));
 
     // bind to a local port and start the server
     let path = format!("127.0.0.1:{}", port);
@@ -79,5 +87,5 @@ async fn config_path_handler(State(state): State<AppState>) -> impl IntoResponse
 }
 
 async fn api_test_handler() -> impl IntoResponse {
-    StatusCode::OK
+    (StatusCode::OK, Json(json!({"result":"ok"})))
 }
