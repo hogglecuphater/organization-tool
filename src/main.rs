@@ -1,9 +1,9 @@
-use std::{fs, sync::{Arc, RwLock}};
+use std::{fs, sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard}};
 
 use axum::{
-    Json, Router, extract::{Path, State}, http::{StatusCode, header}, response::IntoResponse, routing::{get, post},
+    Router, extract::State, http::{StatusCode, header}, response::IntoResponse, routing::get,
 };
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize};
 use tower_http::services::ServeDir;
 
 #[derive(Deserialize, Clone, Debug)]
@@ -23,6 +23,17 @@ pub struct AppState {
     mutable_state: Arc<RwLock<MutableState>>,
 }
 
+impl AppState {
+    pub fn get_state(&self) -> Option<RwLockReadGuard<'_, MutableState>> {
+        self.mutable_state.read().ok()
+    }
+
+    // For mutating data (exclusive access while the guard is in scope)
+    pub fn get_mut_state(&self) -> Option<RwLockWriteGuard<'_, MutableState>> {
+        self.mutable_state.write().ok()
+    }
+}
+
 #[tokio::main]
 async fn main() {
     let content = fs::read_to_string("secrets.toml").expect("Failed to read config file");
@@ -37,16 +48,17 @@ async fn main() {
     };
 
     let api_routes = Router::new()
+        .route("test", get(api_test_handler))
         .fallback(|| async { (StatusCode::NOT_FOUND, "API route not found") });
 
-    // 1. Build the router and attach route handlers
+    // build the router and attach route handlers
     let app = Router::new()
         .nest("/api", api_routes)
-        .route("/config.js", get(frontend_config))
+        .route("/config.js", get(config_path_handler))
         .with_state(state)
         .fallback_service(ServeDir::new("website"));
 
-    // 2. Bind to a local port and start the server
+    // bind to a local port and start the server
     let path = format!("127.0.0.1:{}", port);
 
     let listener = tokio::net::TcpListener::bind(path.as_str())
@@ -57,11 +69,15 @@ async fn main() {
     axum::serve(listener, app).await.unwrap();
 }
 
-async fn frontend_config(State(state): State<AppState>) -> impl IntoResponse {
+async fn config_path_handler(State(state): State<AppState>) -> impl IntoResponse {
     let script = format!(
         "window.APP_CONFIG = {{ apiPath: {:?} }};",
         state.config.api_path
     );
 
     ([(header::CONTENT_TYPE, "application/javascript")], script)
+}
+
+async fn api_test_handler() -> impl IntoResponse {
+    StatusCode::OK
 }
