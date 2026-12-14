@@ -7,8 +7,6 @@ use serde::{Deserialize};
 use serde_json::json;
 use tower_http::{services::{ServeDir, ServeFile}, set_header::SetResponseHeaderLayer};
 
-pub mod database;
-
 #[derive(Deserialize, Clone, Debug)]
 struct Config {
     port: u16,
@@ -65,6 +63,7 @@ async fn main() {
             header::CACHE_CONTROL,
             HeaderValue::from_static("no-store, no-cache, must-revalidate, max-age=0"),
         ));
+
 
     // bind to a local port and start the server
     let path = format!("127.0.0.1:{}", port);
