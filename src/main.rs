@@ -1,4 +1,4 @@
-use std::{fs, sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard}, time::Duration};
+use std::{clone, fs, sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard}, time::Duration};
 
 use axum::{
     Json, Router, extract::State, http::{HeaderValue, StatusCode, header}, response::IntoResponse, routing::get,
@@ -40,6 +40,8 @@ impl AppState {
 
 fn backround_work(state: AppState) {
     loop {
+        UserAuth::reaper(state.clone());
+
         std::thread::sleep(Duration::from_secs(1));
     }
 }
@@ -58,6 +60,12 @@ async fn main() {
         config,
         mutable_state: Arc::new(RwLock::new(initial_mutable_state)),
     };
+
+    let state_clone = state.clone();
+
+    std::thread::spawn(move || {
+        backround_work(state_clone);
+    });
 
     let api_routes = Router::new()
         .route("/test", get(api_test_handler))

@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, time::{self, Duration}};
 
 use axum::{Router, extract::{Path, State}, http::StatusCode, response::IntoResponse, routing::post};
 use serde::{Deserialize, Serialize};
@@ -43,10 +43,15 @@ impl UserAuth {
 
         let mut users_to_remove = Vec::new();
         for (userid, session_info) in &mut mut_state.user_auth.user_session_info {
+            if time::Instant::now() - session_info.time_of_last_heartbeat > Duration::from_secs(30) {
+                
+            }
             users_to_remove.push(*userid);
         }
 
         for id in users_to_remove {
+            println!("Removed {id:?}");
+
             mut_state.user_auth.user_session_info.remove(&id);
         }
     }
