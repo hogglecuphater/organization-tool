@@ -7,7 +7,7 @@ use serde::{Deserialize};
 use serde_json::json;
 use tower_http::{services::{ServeDir, ServeFile}, set_header::SetResponseHeaderLayer};
 
-use crate::auth::Auth;
+use crate::auth::UserAuth;
 
 mod auth;
 
@@ -19,7 +19,7 @@ struct Config {
 
 #[derive(Clone, Debug)]
 pub struct MutableState {
-    auth: Auth,
+    user_auth: UserAuth,
 }
 
 #[derive(Clone, Debug)]
@@ -45,7 +45,7 @@ async fn main() {
     let port = config.port;
 
     let initial_mutable_state = MutableState {
-        auth: Auth::new(),
+        user_auth: UserAuth::new(),
     };
 
     let state = AppState {
@@ -55,6 +55,7 @@ async fn main() {
 
     let api_routes = Router::new()
         .route("/test", get(api_test_handler))
+        .nest("/user_auth", UserAuth::get_router())
         .fallback(|| async { (StatusCode::NOT_FOUND, "API route not found") });
 
     // build the router and attach route handlers
