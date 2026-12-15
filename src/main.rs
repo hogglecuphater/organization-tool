@@ -1,4 +1,4 @@
-use std::{fs, sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard}};
+use std::{fs, sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard}, time::Duration};
 
 use axum::{
     Json, Router, extract::State, http::{HeaderValue, StatusCode, header}, response::IntoResponse, routing::get,
@@ -35,6 +35,12 @@ impl AppState {
 
     pub fn get_mut_state(&self) -> Option<RwLockWriteGuard<'_, MutableState>> {
         self.mutable_state.write().ok()
+    }
+}
+
+fn backround_work(state: AppState) {
+    loop {
+        std::thread::sleep(Duration::from_secs(1));
     }
 }
 

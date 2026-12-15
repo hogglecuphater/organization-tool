@@ -17,7 +17,6 @@ struct UserData {
 struct UserSession {
     time_of_last_heartbeat: std::time::Instant,
     current_code: String,
-    logged_in: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -36,6 +35,22 @@ impl UserAuth {
             .route("/heartbeat/{user_id}", post(Self::heartbeat_handler))
     }
 
+    pub fn reaper(state: AppState) {
+        let mut mut_state = match state.get_mut_state() {
+            Some(v) => v,
+            None => return,
+        };
+
+        let mut users_to_remove = Vec::new();
+        for (userid, session_info) in &mut mut_state.user_auth.user_session_info {
+            users_to_remove.push(*userid);
+        }
+
+        for id in users_to_remove {
+            mut_state.user_auth.user_session_info.remove(&id);
+        }
+    }
+
     async fn heartbeat_handler(State(state): 
         State<AppState>, Path((user_id, code)): Path<(UserID, String)>) -> impl IntoResponse
     {
@@ -45,16 +60,14 @@ impl UserAuth {
         };
 
         if let Some(user) = mut_state.user_auth.user_session_info.get_mut(&user_id) {
-            if !user.logged_in {
-                return StatusCode::UNAUTHORIZED;
-            }
             if user.current_code == code {
+                user.time_of_last_heartbeat = std::time::Instant::now();
                 StatusCode::OK
             } else {
                 StatusCode::UNAUTHORIZED
             }
         } else {
-            StatusCode::NOT_FOUND
+            StatusCode::UNAUTHORIZED
         }
     }
 }
