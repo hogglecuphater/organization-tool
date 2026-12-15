@@ -7,6 +7,10 @@ use serde::{Deserialize};
 use serde_json::json;
 use tower_http::{services::{ServeDir, ServeFile}, set_header::SetResponseHeaderLayer};
 
+use crate::auth::Auth;
+
+mod auth;
+
 #[derive(Deserialize, Clone, Debug)]
 struct Config {
     port: u16,
@@ -15,7 +19,7 @@ struct Config {
 
 #[derive(Clone, Debug)]
 pub struct MutableState {
-
+    auth: Auth,
 }
 
 #[derive(Clone, Debug)]
@@ -40,7 +44,9 @@ async fn main() {
     let config: Config = toml::from_str(&content).expect("Invalid config");
     let port = config.port;
 
-    let initial_mutable_state = MutableState {};
+    let initial_mutable_state = MutableState {
+        auth: Auth::new(),
+    };
 
     let state = AppState {
         config,
@@ -59,6 +65,7 @@ async fn main() {
         .fallback_service(
             ServeDir::new("website").not_found_service(ServeFile::new("website/error/index.html"))
         )
+        // for debugging
         .layer(SetResponseHeaderLayer::overriding(
             header::CACHE_CONTROL,
             HeaderValue::from_static("no-store, no-cache, must-revalidate, max-age=0"),
