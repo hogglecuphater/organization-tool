@@ -3,75 +3,93 @@ use std::{collections::HashMap, time::{self, Duration}};
 use axum::{Router, extract::{Path, State}, http::StatusCode, response::IntoResponse, routing::post};
 use serde::{Deserialize, Serialize};
 
-use crate::AppState;
+use crate::{AppState, mutable::MutData};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize)]
 pub struct UserID(pub u64);
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct UserData {
-    name: String,
+#[derive(Debug, Clone, Deserialize, Serialize)]
+struct UserSaveData {
+    pub id: UserID,
+    pub name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct UserSession {
+struct UserData {
+    name: String,
     time_of_last_heartbeat: std::time::Instant,
     current_code: String,
+    logged_in: bool,
 }
 
 #[derive(Debug, Clone)]
 pub struct UserAuth {
-    user_data: HashMap<UserID, UserData>,
-    user_session_info: HashMap<UserID, UserSession>,
+    user_data: MutData<HashMap<UserID, UserData>>,
 }
 
 impl UserAuth {
     pub fn new() -> Self {
-        Self { user_data: HashMap::new(), user_session_info: HashMap::new() }
+        let mut users = HashMap::new();
+
+        let user_save_data = vec![
+            UserSaveData {
+                id: UserID(0),
+                name: "Admin".to_owned(),
+            },
+            UserSaveData {
+                id: UserID(1),
+                name: "Hoggle".to_owned(),
+            },
+            UserSaveData {
+                id: UserID(2),
+                name: "Other".to_owned(),
+            }
+        ];
+
+        let json_save_data = serde_json::to_string(&user_save_data).unwrap();
+
+        std::fs::write("users.json", json_save_data).unwrap();
+
+        Self { user_data: MutData::new(users) }
     }
 
     pub fn get_router() -> Router<AppState> {
         Router::new()
-            .route("/heartbeat/{user_id}", post(Self::heartbeat_handler))
+            .route("/heartbeat/{user_id}/{code}", post(Self::heartbeat_handler))
     }
 
     pub fn reaper(state: AppState) {
-        let mut mut_state = match state.get_mut_state() {
-            Some(v) => v,
-            None => return,
-        };
+        let mut user_data = state.user_auth.user_data.get_mut();
 
         let mut users_to_remove = Vec::new();
-        for (userid, session_info) in &mut mut_state.user_auth.user_session_info {
-            if time::Instant::now() - session_info.time_of_last_heartbeat > Duration::from_secs(30) {
-                
+        for (userid, data) in &*user_data {
+            if data.time_of_last_heartbeat.elapsed() > Duration::from_secs(30) {
+                users_to_remove.push(*userid);
             }
-            users_to_remove.push(*userid);
         }
 
         for id in users_to_remove {
-            println!("Removed {id:?}");
+            println!("Logged out {}({id:?})", user_data.get(&id).unwrap().name);
 
-            mut_state.user_auth.user_session_info.remove(&id);
+            user_data.get_mut(&id).unwrap().logged_in = false;
         }
     }
 
     async fn heartbeat_handler(State(state): 
         State<AppState>, Path((user_id, code)): Path<(UserID, String)>) -> impl IntoResponse
     {
-        let mut mut_state = match state.get_mut_state() {
-            Some(gaurd) => gaurd,
-            None => return StatusCode::INTERNAL_SERVER_ERROR,
-        };
+        let mut user_data = state.user_auth.user_data.get_mut();
 
-        if let Some(user) = mut_state.user_auth.user_session_info.get_mut(&user_id) {
+        if let Some(user) = user_data.get_mut(&user_id) {
             if user.current_code == code {
                 user.time_of_last_heartbeat = std::time::Instant::now();
                 StatusCode::OK
             } else {
+                println!("User attempted to use invalid code");
                 StatusCode::UNAUTHORIZED
             }
         } else {
+            println!("Nonexistant user attempted to trigger heartbeat");
             StatusCode::UNAUTHORIZED
         }
     }

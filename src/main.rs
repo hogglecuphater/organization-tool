@@ -1,4 +1,4 @@
-use std::{clone, fs, sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard}, time::Duration};
+use std::{fs, time::Duration};
 
 use axum::{
     Json, Router, extract::State, http::{HeaderValue, StatusCode, header}, response::IntoResponse, routing::get,
@@ -9,6 +9,7 @@ use tower_http::{services::{ServeDir, ServeFile}, set_header::SetResponseHeaderL
 
 use crate::auth::UserAuth;
 
+mod mutable;
 mod auth;
 
 #[derive(Deserialize, Clone, Debug)]
@@ -18,24 +19,9 @@ struct Config {
 }
 
 #[derive(Clone, Debug)]
-pub struct MutableState {
-    user_auth: UserAuth,
-}
-
-#[derive(Clone, Debug)]
 pub struct AppState {
     config: Config,
-    mutable_state: Arc<RwLock<MutableState>>,
-}
-
-impl AppState {
-    pub fn get_state(&self) -> Option<RwLockReadGuard<'_, MutableState>> {
-        self.mutable_state.read().ok()
-    }
-
-    pub fn get_mut_state(&self) -> Option<RwLockWriteGuard<'_, MutableState>> {
-        self.mutable_state.write().ok()
-    }
+    user_auth: UserAuth,
 }
 
 fn backround_work(state: AppState) {
@@ -52,13 +38,9 @@ async fn main() {
     let config: Config = toml::from_str(&content).expect("Invalid config");
     let port = config.port;
 
-    let initial_mutable_state = MutableState {
-        user_auth: UserAuth::new(),
-    };
-
     let state = AppState {
         config,
-        mutable_state: Arc::new(RwLock::new(initial_mutable_state)),
+        user_auth: UserAuth::new(),
     };
 
     let state_clone = state.clone();
